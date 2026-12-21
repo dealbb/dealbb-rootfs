@@ -1,0 +1,94 @@
+name: Build & Publish RootFS
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'arm64'
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and export rootfs (${{ matrix.arch }})
+        run: |
+          TAG="dealbb-rootfs:${{ matrix.arch }}"
+          VER="$(date -u +%Y%m%d)"
+          mkdir -p out
+          docker buildx build \
+            --platform "linux/${{ matrix.arch }}" \
+            -f Dockerfile.rootfs \
+            -t "$TAG" \
+            --load .
+          CID="$(docker create --platform "linux/${{ matrix.arch }}" "$TAG" /bin/true)"
+          docker export "$CID" | gzip -6 > "out/rootfs-linux-${{ matrix.arch }}-${VER}.tar.gz"
+          docker rm "$CID"
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-${{ matrix.arch }}
+          path: out/*.tar.gz
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum rootfs-linux-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish to GitHub Releases (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            for old in $(gh release view latest --json assets -q '.assets[].name'); do
+              gh release delete-asset latest "$old" --yes || true
+            done
+            gh release upload latest dist/* --clobber
+          else
+            gh release create latest dist/* \
+              --title "Latest RootFS" \
+              --notes "Automated Debian bookworm-slim rootfs for DealBB --sandbox."
+          fi
+
+      - name: Upload to Cloudflare R2
+        if: ${{ secrets.R2_BUCKET != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          for f in dist/rootfs-linux-*.tar.gz; do
+            aws s3 cp "$f" "s3://${R2_BUCKET}/rootfs/$(basename "$f")" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/gzip" \
+              --cache-control "public, max-age=604800, immutable"
+          done
+          aws s3 cp dist/SHA256SUMS.txt "s3://${R2_BUCKET}/rootfs/SHA256SUMS.txt" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=60"
