@@ -74,22 +74,27 @@ jobs:
           fi
 
       - name: Upload to Cloudflare R2
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: |
-          for f in dist/rootfs-linux-*.tar.gz; do
-            aws s3 cp "$f" "s3://${R2_BUCKET}/rootfs/$(basename "$f")" \
-              --endpoint-url "$R2_ENDPOINT" \
-              --content-type "application/gzip" \
-              --cache-control "public, max-age=604800, immutable"
-          done
-          aws s3 cp dist/SHA256SUMS.txt "s3://${R2_BUCKET}/rootfs/SHA256SUMS.txt" \
-            --endpoint-url "$R2_ENDPOINT" \
-            --content-type "text/plain; charset=utf-8" \
-            --cache-control "public, max-age=60"
+     env:
+       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+       AWS_DEFAULT_REGION: auto
+       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+       R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+       R2_BUCKET: ${{ secrets.R2_BUCKET }}
+     run: |
+       if [ -z "${R2_BUCKET:-}" ] || [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+         echo "R2 secrets are incomplete or not set; skipping R2 upload."
+         exit 0
+       fi
+       for f in dist/rootfs-linux-*.tar.gz; do
+         aws s3 cp "$f" "s3://${R2_BUCKET}/rootfs/$(basename "$f")" \
+           --endpoint-url "$R2_ENDPOINT" \
+           --content-type "application/gzip" \
+           --cache-control "public, max-age=604800, immutable"
+       done
+       aws s3 cp dist/SHA256SUMS.txt "s3://${R2_BUCKET}/rootfs/SHA256SUMS.txt" \
+         --endpoint-url "$R2_ENDPOINT" \
+         --content-type "text/plain; charset=utf-8" \
+         --cache-control "public, max-age=60"
