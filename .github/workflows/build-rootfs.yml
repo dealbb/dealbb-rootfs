@@ -59,14 +59,16 @@ jobs:
       - name: Publish to GitHub Releases (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view latest >/dev/null 2>&1; then
-            for old in $(gh release view latest --json assets -q '.assets[].name'); do
-              gh release delete-asset latest "$old" --yes || true
+          if gh release view latest -R "$GH_REPO" >/dev/null 2>&1; then
+            for old in $(gh release view latest -R "$GH_REPO" --json assets -q '.assets[].name'); do
+              gh release delete-asset latest "$old" -R "$GH_REPO" --yes || true
             done
-            gh release upload latest dist/* --clobber
+            gh release upload latest dist/* -R "$GH_REPO" --clobber
           else
-            gh release create latest dist/* \
+            gh release create latest dist/* -R "$GH_REPO" \
+              --target "${{ github.sha }}" \
               --title "Latest RootFS" \
               --notes "Automated Debian bookworm-slim rootfs for DealBB --sandbox."
           fi
