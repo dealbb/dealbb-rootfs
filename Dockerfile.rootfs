@@ -1,0 +1,14 @@
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LC_ALL=C.UTF-8
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates coreutils curl wget python3 \
+    procps jq bc gawk grep sed util-linux findutils \
+    tar gzip xz-utils unzip file \
+    dnsutils iproute2 iputils-ping traceroute netcat-openbsd \
+    fio iperf3 sysbench ioping \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* \
+       /usr/share/doc/* /usr/share/man/* /usr/share/info/* /tmp/* \
+    && mkdir -p /tmp/dealbb
