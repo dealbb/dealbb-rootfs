@@ -3,12 +3,29 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8
 
+# 1. 基础工具 + 补齐 NetQuality 缺失依赖（mtr-tiny 含 mtr 且不带 X11/GTK）
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates coreutils curl wget python3 \
+    bash ca-certificates coreutils curl wget python3 gnupg \
     procps jq bc gawk grep sed util-linux findutils \
     tar gzip xz-utils unzip file \
     dnsutils iproute2 iputils-ping traceroute netcat-openbsd \
+    mtr-tiny imagemagick stun-client locales \
     fio iperf3 sysbench ioping \
+    && sed -i 's/^# *\(en_US\.UTF-8\)/\1/' /etc/locale.gen \
+    && locale-gen
+
+# 2. 预装 NextTrace（自动识别 amd64 / arm64）
+RUN curl -fsSL https://nxtrace.org/nt | bash
+
+# 3. 预装 Ookla Speedtest CLI（Debian 12 amd64 / arm64）
+RUN curl -fsSL https://packagecloud.io/install/repositories/ookla/speedtest-cli/script.deb.sh | bash \
+    && apt-get install -y --no-install-recommends speedtest \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* \
        /usr/share/doc/* /usr/share/man/* /usr/share/info/* /tmp/* \
     && mkdir -p /tmp/dealbb
+
+# 4. 构建期自检：任意一项缺失直接中断构建
+RUN for bin in jq curl bc nc dig mtr iperf3 convert stun free nexttrace speedtest; do \
+      command -v "$bin" >/dev/null 2>&1 || { echo "MISSING: $bin"; exit 1; }; \
+    done \
+    && locale -a | grep -qi '^en_US\.utf-\?8$'
